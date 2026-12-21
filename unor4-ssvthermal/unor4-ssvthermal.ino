@@ -4,14 +4,18 @@
 
 const int CS_pin = 10;
 
+#define UART_CLOCK 115200
 SoftWire sw(SDA, SCL);
 uint8_t swTxBuffer[16];
 uint8_t swRxBuffer[2049];
+#define I2C_CLOCK 400000
 
 #define CRC8 0x07 // CRC-8/SMBus
 #define CRC_BITS 8
 
-#define ADVERTISING_RAW_DATA_SIZE 16
+#define METADATA_LENGTH 4
+#define RAWDATA_LENGTH 16
+#define ADV_DATA_LENGTH (METADATA_LENGTH + RAWDATA_LENGTH)
 
 #define SSV32X32_SLAVE_ADDR 0x0a
 
@@ -182,7 +186,7 @@ void setup()
   delay(500);
   // Initialize hardware:
   // Serial is the USB serial port
-  Serial.begin(9600);
+  Serial.begin(UART_CLOCK);
   while (!Serial);
 
   // Initialize SPI
@@ -195,7 +199,7 @@ void setup()
   // Initialize I2C
   sw.setTxBuffer(swTxBuffer, sizeof(swTxBuffer));
   sw.setRxBuffer(swRxBuffer, sizeof(swRxBuffer));
-  sw.setClock(100000);
+  sw.setClock(I2C_CLOCK);
   sw.setDelay_us(5);
   sw.setTimeout(1000);
   sw.begin();
@@ -244,15 +248,17 @@ void loop()
       Serial.print("\n");
     }
     
-    uint8_t header[ADVERTISING_RAW_DATA_SIZE];
-    header[0] = 32*32/16; // packet length
-    header[1] = 'C';
-    header[2] = 'R';
+    uint8_t header[ADV_DATA_LENGTH];
+    header[0] = 0xfc; // type: SSV32x32
+    header[1] = 0x00; // type: header
+    header[2] = 32*32/16; // packet length
     header[3] = 'C';
-    header[4] = 0x00;
-    header[5] = crc8(values, 2*32*32);
+    header[4] = 'R';
+    header[5] = 'C';
+    header[6] = 0x00;
+    header[7] = crc8(values, 2*32*32);
 
-    uint8_t payload[16];
+    uint8_t payload[ADV_DATA_LENGTH];
     BLEAdvertisingData adv_data;
     BLEAdvertisingData scan_data;
     scan_data.setLocalName("UNO_R4_WiFi");
@@ -261,34 +267,37 @@ void loop()
     // Send header
     BLE.stopAdvertise();
     adv_data.clear();
-    adv_data.setManufacturerData(0xfeff, header, sizeof(header));
+    adv_data.setManufacturerData(0xffff, header, sizeof(header));
     BLE.setAdvertisingData(adv_data);
     BLE.advertise();
-    delay(2000);
+    delay(3000);
 
+    // Payload
+    payload[0] = 0xfc; // type: SSV32X32
+    payload[1] = 0x10; // type: data
     for (size_t i = 0; i < 32 * 2; i++) // 32 * 32 / (16 [bytes])
     {
-      uint8_t tmp[16];
+      payload[2] = i; // index
+      payload[3] = RAWDATA_LENGTH; // length
 
       Serial.print("send ");
       Serial.print(i + 1);
       Serial.print("/");
       Serial.print(32 * 2);
       Serial.print("\n");
-      for (size_t k = 0; k < 16; k++)
+      for (size_t k = 0; k < RAWDATA_LENGTH; k++)
       {
-        tmp[k] = clamp8(values[i * 16 + k] / 10);
+        payload[METADATA_LENGTH + k] = clamp8(values[i * RAWDATA_LENGTH + k] / 10);
       }
-      memcpy(payload, tmp, 16);
 
       // Send part of data via Bluetooth advertise
       BLE.stopAdvertise();
       adv_data.clear();
-      adv_data.setManufacturerData(0x00ff + (i << 8), payload, sizeof(payload));
+      adv_data.setManufacturerData(0xffff, payload, sizeof(payload));
       BLE.setAdvertisingData(adv_data);
       BLE.advertise();
 
-      delay(3000);
+      delay(700);
     }
 
     delay(3000);
