@@ -297,7 +297,7 @@ void loop()
       BLE.setAdvertisingData(adv_data);
       BLE.advertise();
 
-      delay(700);
+      delay(500);
     }
 
     delay(3000);
