@@ -1,11 +1,22 @@
 #include <SPI.h>
 #include <SoftWire.h>
 #include <ArduinoBLE.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
+#include <Adafruit_seesaw.h>
+#include <Adafruit_TFTShield18.h>
+#include <Fonts/FreeMonoBold9pt7b.h>
+
+#define USE_GREEN_AS_TEMPERATURE
 
 const int CS_pin = 10;
 
+#define TFT_CS 10
+#define TFT_RST -1
+#define TFT_DC 8
+
 #define UART_CLOCK 115200
-SoftWire sw(SDA, SCL);
+SoftWire sw(2, 3); // Use SDA: D2, SCL: D3
 uint8_t swTxBuffer[16];
 uint8_t swRxBuffer[2049];
 #define I2C_CLOCK 400000
@@ -122,11 +133,18 @@ public:
       }
       this->values[i] = (static_cast<uint16_t>(high) << 8) | low;
     }
-    this-wire->stop();
+    this->wire->stop();
   }
 };
 
+
+////
+//// Instances
+////
 SSV32X32 sensor;
+Adafruit_TFTShield18 ss;
+Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_RST);
+
 
 uint8_t
 crc8(const void *ptr, size_t len)
@@ -189,12 +207,14 @@ void setup()
   Serial.begin(UART_CLOCK);
   while (!Serial);
 
-  // Initialize SPI
-  pinMode(CS_pin, OUTPUT);
-  SPI.begin();
-  digitalWrite(CS_pin, LOW);
-  SPI.transfer(0x00);
-  digitalWrite(CS_pin, HIGH);
+  if (!ss.begin()) {
+    Serial.println("seesaw could not be initialized!");
+    while (1);
+  }
+  ss.setBacklight(TFTSHIELD_BACKLIGHT_OFF);
+  ss.tftReset();
+  tft.initR(INITR_BLACKTAB);
+  ss.setBacklight(TFTSHIELD_BACKLIGHT_ON);
 
   // Initialize I2C
   sw.setTxBuffer(swTxBuffer, sizeof(swTxBuffer));
@@ -231,18 +251,90 @@ void setup()
   Serial.write("setup is done.\n");
 }
 
+void testlines(uint16_t color) {
+  tft.fillScreen(ST77XX_BLACK);
+  for (int16_t x=0; x < tft.width(); x+=6) {
+    tft.drawLine(0, 0, x, tft.height()-1, color);
+    delay(0);
+  }
+  for (int16_t y=0; y < tft.height(); y+=6) {
+    tft.drawLine(0, 0, tft.width()-1, y, color);
+    delay(0);
+  }
+
+  tft.fillScreen(ST77XX_BLACK);
+  for (int16_t x=0; x < tft.width(); x+=6) {
+    tft.drawLine(tft.width()-1, 0, x, tft.height()-1, color);
+    delay(0);
+  }
+  for (int16_t y=0; y < tft.height(); y+=6) {
+    tft.drawLine(tft.width()-1, 0, 0, y, color);
+    delay(0);
+  }
+
+  tft.fillScreen(ST77XX_BLACK);
+  for (int16_t x=0; x < tft.width(); x+=6) {
+    tft.drawLine(0, tft.height()-1, x, 0, color);
+    delay(0);
+  }
+  for (int16_t y=0; y < tft.height(); y+=6) {
+    tft.drawLine(0, tft.height()-1, tft.width()-1, y, color);
+    delay(0);
+  }
+
+  tft.fillScreen(ST77XX_BLACK);
+  for (int16_t x=0; x < tft.width(); x+=6) {
+    tft.drawLine(tft.width()-1, tft.height()-1, x, 0, color);
+    delay(0);
+  }
+  for (int16_t y=0; y < tft.height(); y+=6) {
+    tft.drawLine(tft.width()-1, tft.height()-1, 0, y, color);
+    delay(0);
+  }
+}
+
 void loop()
 {
+  uint16_t rawdata[32 * 32];
+
+  tft.fillScreen(ST77XX_BLACK);
+  testlines(ST77XX_GREEN);
+  delay(5000);
   while (1)
   {
     Serial.write("capture");
     sensor.read_temperature();
     uint16_t *values = sensor.get_values();
+    memcpy(rawdata, values, sizeof(rawdata));
+
+    // Draw TFT
+    tft.startWrite();
+    tft.setAddrWindow(0, 0, 128, 128);
+    for (int i = 0; i < 32; i++)
+    {
+      for (int k = 0; k < 4; k++)
+      {
+        for (int j = 0; j < 32; j++)
+        {
+#ifdef USE_GREEN_AS_TEMPERATURE
+          uint16_t color = static_cast<uint16_t>(static_cast<float>(0x07e0) / 400.0f * rawdata[32 * i + j]) & 0x07e0; // Green
+#else
+          uint16_t color = static_cast<uint16_t>(static_cast<float>(0xf800) / 400.0f * rawdata[32 * i + j]) & 0xf800; // Red
+#endif
+          for (int l = 0; l < 4; l++)
+          {
+            tft.pushColor(color);
+          }
+        }
+      }
+    }
+    tft.endWrite();
+
     for (int i = 0; i < 32; i++)
     {
       for (int j = 0; j < 32; j++)
       {
-        Serial.print(values[i * 32 + j]);
+        Serial.print(rawdata[i * 32 + j]);
         Serial.print(" ");
       }
       Serial.print("\n");
@@ -256,7 +348,7 @@ void loop()
     header[4] = 'R';
     header[5] = 'C';
     header[6] = 0x00;
-    header[7] = crc8(values, 2*32*32);
+    header[7] = crc8(rawdata, 2 * 32 * 32);
 
     uint8_t payload[ADV_DATA_LENGTH];
     BLEAdvertisingData adv_data;
@@ -270,7 +362,7 @@ void loop()
     adv_data.setManufacturerData(0xffff, header, sizeof(header));
     BLE.setAdvertisingData(adv_data);
     BLE.advertise();
-    delay(3000);
+    delay(1500);
 
     // Payload
     payload[0] = 0xfc; // type: SSV32X32
@@ -287,7 +379,7 @@ void loop()
       Serial.print("\n");
       for (size_t k = 0; k < RAWDATA_LENGTH; k++)
       {
-        payload[METADATA_LENGTH + k] = clamp8(values[i * RAWDATA_LENGTH + k] / 10);
+        payload[METADATA_LENGTH + k] = clamp8(rawdata[i * RAWDATA_LENGTH + k] / 10);
       }
 
       // Send part of data via Bluetooth advertise
