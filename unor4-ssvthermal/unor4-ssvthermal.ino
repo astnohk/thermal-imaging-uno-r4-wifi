@@ -293,7 +293,34 @@ void testlines(uint16_t color) {
   }
 }
 
-void loop()
+void
+drawImage(uint16_t *data)
+{
+  tft.startWrite();
+  tft.setAddrWindow(0, 0, 128, 128);
+  for (int i = 0; i < 32; i++)
+  {
+    for (int k = 0; k < 4; k++)
+    {
+      for (int j = 0; j < 32; j++)
+      {
+#ifdef USE_GREEN_AS_TEMPERATURE
+        uint16_t color = static_cast<uint16_t>(static_cast<float>(0x07e0) / 400.0f * data[32 * i + j]) & 0x07e0; // Green
+#else
+        uint16_t color = static_cast<uint16_t>(static_cast<float>(0xf800) / 400.0f * data[32 * i + j]) & 0xf800; // Red
+#endif
+        for (int l = 0; l < 4; l++)
+        {
+          tft.pushColor(color);
+        }
+      }
+    }
+  }
+  tft.endWrite();
+}
+
+void
+loop()
 {
   uint16_t rawdata[32 * 32];
 
@@ -308,27 +335,7 @@ void loop()
     memcpy(rawdata, values, sizeof(rawdata));
 
     // Draw TFT
-    tft.startWrite();
-    tft.setAddrWindow(0, 0, 128, 128);
-    for (int i = 0; i < 32; i++)
-    {
-      for (int k = 0; k < 4; k++)
-      {
-        for (int j = 0; j < 32; j++)
-        {
-#ifdef USE_GREEN_AS_TEMPERATURE
-          uint16_t color = static_cast<uint16_t>(static_cast<float>(0x07e0) / 400.0f * rawdata[32 * i + j]) & 0x07e0; // Green
-#else
-          uint16_t color = static_cast<uint16_t>(static_cast<float>(0xf800) / 400.0f * rawdata[32 * i + j]) & 0xf800; // Red
-#endif
-          for (int l = 0; l < 4; l++)
-          {
-            tft.pushColor(color);
-          }
-        }
-      }
-    }
-    tft.endWrite();
+    drawImage(values);
 
     for (int i = 0; i < 32; i++)
     {
@@ -388,6 +395,11 @@ void loop()
       adv_data.setManufacturerData(0xffff, payload, sizeof(payload));
       BLE.setAdvertisingData(adv_data);
       BLE.advertise();
+
+      // Draw new image
+      sensor.read_temperature();
+      values = sensor.get_values();
+      drawImage(values);
 
       delay(500);
     }
