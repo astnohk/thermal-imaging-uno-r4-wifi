@@ -1,12 +1,28 @@
-#include <SPI.h>
-#include <SoftWire.h>
-#include <ArduinoBLE.h>
-
+#define ENABLE_BLE 1
 #define ENABLE_TFT_DISPLAY 1
 
-const int CS_pin = 10;
+#define UART_CLOCK 115200
+#define I2C_CLOCK 400000
+
+#define CRC8 0x07 // CRC-8/SMBus
+#define CRC_BITS 8
+
+#define METADATA_LENGTH 4
+#define RAWDATA_LENGTH 16
+#define ADV_DATA_LENGTH (METADATA_LENGTH + RAWDATA_LENGTH)
+
+#define SSV32X32_SLAVE_ADDR 0x0a
+
+
+
+#include <SoftWire.h>
+
+#if ENABLE_BLE
+#include <ArduinoBLE.h>
+#endif
 
 #if ENABLE_TFT_DISPLAY
+# include <SPI.h>
 # include <Adafruit_GFX.h>
 # include <Adafruit_ST7735.h>
 # include <Adafruit_seesaw.h>
@@ -18,20 +34,9 @@ const int CS_pin = 10;
 # define TFT_DC 8
 #endif
 
-#define UART_CLOCK 115200
 SoftWire sw(2, 3); // Use SDA: D2, SCL: D3
 uint8_t swTxBuffer[16];
 uint8_t swRxBuffer[2049];
-#define I2C_CLOCK 400000
-
-#define CRC8 0x07 // CRC-8/SMBus
-#define CRC_BITS 8
-
-#define METADATA_LENGTH 4
-#define RAWDATA_LENGTH 16
-#define ADV_DATA_LENGTH (METADATA_LENGTH + RAWDATA_LENGTH)
-
-#define SSV32X32_SLAVE_ADDR 0x0a
 
 enum SSV32X32_FPS {
   SSV32X32_FPS_1 = 0x00,
@@ -249,11 +254,13 @@ void setup()
   Serial.println(error);
   delay(1000);
 
+#if ENABLE_BLE
   if (!BLE.begin())
   {
     Serial.println("starting Bluetooth Low Energy module failed!");
     while (1);
   }
+#endif
 
   Serial.write("setup is done.\n");
 }
@@ -360,7 +367,8 @@ loop()
       }
       Serial.print("\n");
     }
-    
+  
+#if ENABLE_BLE
     uint8_t header[ADV_DATA_LENGTH];
     header[0] = 0xfc; // type: SSV32x32
     header[1] = 0x00; // type: header
@@ -410,14 +418,15 @@ loop()
       BLE.setAdvertisingData(adv_data);
       BLE.advertise();
 
-#if ENABLE_TFT_DISPLAY
+# if ENABLE_TFT_DISPLAY
       // Draw new image
       sensor.read_temperature();
       values = sensor.get_values();
       drawImage(values);
-#endif
+# endif
 
       delay(500);
     }
+#endif
   }
 }
