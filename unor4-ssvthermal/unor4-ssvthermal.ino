@@ -1,19 +1,22 @@
 #include <SPI.h>
 #include <SoftWire.h>
 #include <ArduinoBLE.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_ST7735.h>
-#include <Adafruit_seesaw.h>
-#include <Adafruit_TFTShield18.h>
-#include <Fonts/FreeMonoBold9pt7b.h>
 
-#define USE_GREEN_AS_TEMPERATURE
+#define ENABLE_TFT_DISPLAY 1
 
 const int CS_pin = 10;
 
-#define TFT_CS 10
-#define TFT_RST -1
-#define TFT_DC 8
+#if ENABLE_TFT_DISPLAY
+# include <Adafruit_GFX.h>
+# include <Adafruit_ST7735.h>
+# include <Adafruit_seesaw.h>
+# include <Adafruit_TFTShield18.h>
+# include <Fonts/FreeMonoBold9pt7b.h>
+# define USE_GREEN_AS_TEMPERATURE
+# define TFT_CS 10
+# define TFT_RST -1
+# define TFT_DC 8
+#endif
 
 #define UART_CLOCK 115200
 SoftWire sw(2, 3); // Use SDA: D2, SCL: D3
@@ -142,9 +145,11 @@ public:
 //// Instances
 ////
 SSV32X32 sensor;
+
+#if ENABLE_TFT_DISPLAY
 Adafruit_TFTShield18 ss;
 Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_RST);
-
+#endif
 
 uint8_t
 crc8(const void *ptr, size_t len)
@@ -207,6 +212,7 @@ void setup()
   Serial.begin(UART_CLOCK);
   while (!Serial);
 
+#if ENABLE_TFT_DISPLAY
   if (!ss.begin()) {
     Serial.println("seesaw could not be initialized!");
     while (1);
@@ -215,6 +221,7 @@ void setup()
   ss.tftReset();
   tft.initR(INITR_BLACKTAB);
   ss.setBacklight(TFTSHIELD_BACKLIGHT_ON);
+#endif
 
   // Initialize I2C
   sw.setTxBuffer(swTxBuffer, sizeof(swTxBuffer));
@@ -251,6 +258,7 @@ void setup()
   Serial.write("setup is done.\n");
 }
 
+#if ENABLE_TFT_DISPLAY
 void testlines(uint16_t color) {
   tft.fillScreen(ST77XX_BLACK);
   for (int16_t x=0; x < tft.width(); x+=6) {
@@ -318,15 +326,19 @@ drawImage(uint16_t *data)
   }
   tft.endWrite();
 }
+#endif
 
 void
 loop()
 {
   uint16_t rawdata[32 * 32];
 
+#if ENABLE_TFT_DISPLAY
   tft.fillScreen(ST77XX_BLACK);
   testlines(ST77XX_GREEN);
-  delay(5000);
+  delay(500);
+#endif
+
   while (1)
   {
     Serial.write("capture");
@@ -334,8 +346,10 @@ loop()
     uint16_t *values = sensor.get_values();
     memcpy(rawdata, values, sizeof(rawdata));
 
+#if ENABLE_TFT_DISPLAY
     // Draw TFT
     drawImage(values);
+#endif
 
     for (int i = 0; i < 32; i++)
     {
@@ -396,10 +410,12 @@ loop()
       BLE.setAdvertisingData(adv_data);
       BLE.advertise();
 
+#if ENABLE_TFT_DISPLAY
       // Draw new image
       sensor.read_temperature();
       values = sensor.get_values();
       drawImage(values);
+#endif
 
       delay(500);
     }
